@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Galinha Atravessando a Rua</title>
+    <style>
+        body {
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            color: white;
+            font-family: 'Courier New', Courier, monospace;
+            flex-direction: column;
+        }
+
+        h1 { margin-bottom: 10px; text-shadow: 2px 2px #000; }
+        
+        #gameContainer {
+            position: relative;
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+
+        canvas {
+            background: #555; /* Cor padrão da rua */
+            display: block;
+        }
+
+        #status {
+            margin-top: 15px;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Cross the Road: Chicken</h1>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+    </div>
+    <div id="status">Vidas: <span id="vidasVal">3</span> | Pontos: <span id="pontosVal">0</span></div>
+    <p>Use as SETAS para mover a galinha.</p>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const vidasElement = document.getElementById("vidasVal");
+        const pontosElement = document.getElementById("pontosVal");
+
+        // --- Configurações Gerais ---
+        const grid = 40; // Tamanho de cada quadrado (galinha, carro, faixa)
+        let vidas = 5;
+        let pontos = 0;
+        let gameLoop;
+        let isGameOver = false;
+
+        // --- Definição da Galinha ---
+        const chicken = {
+            x: 5 * grid, // Começa no meio horizontalmente
+            y: 14 * grid, // Começa na última linha verticalmente
+            width: grid - 4, // Ligeiramente menor que o grid para colisão justa
+            height: grid - 4,
+            color: '#FFD700' // Amarelo Ouro
+        };
+
+        // --- Definição dos Carros ---
+        // lanes: define quais linhas verticais são faixas de carros
+        // direction: 1 para direita, -1 para esquerda
+        // speed: velocidade em pixels por frame
+        const lanes = [
+            { y: grid * 1, direction: 1, speed: 1, color: '#FF4500' }, // Faixa 1 (Laranja-Vermelho)
+            { y: grid * 2, direction: -1, speed: 2, color: '#00BFFF' }, // Faixa 2 (Azul)
+            { y: grid * 3, direction: 1, speed: 3, color: '#32CD32' }, // Faixa 3 (Verde)
+            { y: grid * 5, direction: -1, speed: 1, color: '#FF69B4' }, // Faixa 4 (Rosa)
+            { y: grid * 6, direction: 1, speed: 2, color: '#8A2BE2' }, // Faixa 5 (Roxo)
+            { y: grid * 7, direction: -1, speed: 3, color: '#FFD700' }, // Faixa 6 (Amarelo - Rápido)
+            { y: grid * 9, direction: 1, speed: 1, color: '#FFFFFF' }, // Faixa 7 (Branco)
+            { y: grid * 10, direction: -1, speed: 2, color: '#00FFFF' }, // Faixa 8 (Ciano)
+            { y: grid * 11, direction: 1, speed: 2, color: '#FF8C00' }, // Faixa 9 (Laranja Escuro)
+            { y: grid * 13, direction: -1, speed: 1, color: '#ADFF2F' }  // Faixa 10 (Verde Lima)
+        ];
+
+        let cars = [];
+
+        function initCars() {
+            cars = [];
+            lanes.forEach(lane => {
+                // Cria 2-3 carros por faixa com espaçamento aleatório
+                const numCars = Math.floor(Math.random() * 2) + 1;
+                for(let i = 0; i < numCars; i++) {
+                    cars.push({
+                        x: i * (grid * 5) + (Math.random() * 100), // Espaçamento horizontal
+                        y: lane.y + 2, // Centraliza ligeiramente na faixa
+                        width: grid * 1.5, // Carros são mais largos que o grid
+                        height: grid - 4,
+                        speed: lane.speed,
+                        direction: lane.direction,
+                        color: lane.color
+                    });
+                }
+            });
+        }
+
+        // --- Controle da Galinha ---
+        document.addEventListener('keydown', function(e) {
+            if (isGameOver) return;
+
+            let nextX = chicken.x;
+            let nextY = chicken.y;
+
+            if (e.key === 'ArrowUp' || e.key === 'w') nextY -= grid;
+            else if (e.key === 'ArrowDown' || e.key === 's') nextY += grid;
+            else if (e.key === 'ArrowLeft' || e.key === 'a') nextX -= grid;
+            else if (e.key === 'ArrowRight' || e.key === 'd') nextX += grid;
+
+            // Limites da tela (não deixa sair do canvas)
+            if (nextX >= 0 && nextX <= canvas.width - grid) {
+                chicken.x = nextX;
+            }
+            if (nextY >= 0 && nextY <= canvas.height - grid) {
+                chicken.y = nextY;
+            }
+
+            // Lógica de Pontuação e Reinício da Travessia
+            if (chicken.y === 0) { // Chegou ao topo!
+                pontos += 10;
+                cars.forEach(car => {
+                    car.speed *= 1.1; 
+                });
+                pontosElement.innerText = pontos;
+                // Efeito sonoro simples ou feedback visual aqui
+                resetChicken();
+            }
+        });
+
+        function resetChicken() {
+            chicken.x = 5 * grid;
+            chicken.y = 14 * grid;
+        }
+
+        // --- Lógica Principal do Jogo ---
+
+        function drawScenario() {
+            // Fundo: Rua
+            ctx.fillStyle = "#555";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Linhas de Segurança (Área de início e fim, e calçadas intermediárias)
+            ctx.fillStyle = "#228B22"; // Forest Green (Calçada)
+            ctx.fillRect(0, 0, canvas.width, grid); // Calçada Final
+            ctx.fillRect(0, grid * 4, canvas.width, grid); // Calçada Intermediária 1
+            ctx.fillRect(0, grid * 8, canvas.width, grid); // Calçada Intermediária 2
+            ctx.fillRect(0, grid * 12, canvas.width, grid); // Calçada Intermediária 3
+            ctx.fillRect(0, grid * 14, canvas.width, grid); // Calçada Inicial
+
+            // Linhas tracejadas da rua
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.5)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([10, 20]); // 10px linha, 20px espaço
+            for (let i = 1; i < 14; i++) {
+                if(i !== 4 && i !== 8 && i !== 12) { // Não desenha nas calçadas
+                    ctx.beginPath();
+                    ctx.moveTo(0, i * grid);
+                    ctx.lineTo(canvas.width, i * grid);
+                    ctx.stroke();
+                }
+            }
+            ctx.setLineDash([]); // Reseta tracejado
+        }
+
+        function drawChicken() {
+            ctx.fillStyle = chicken.color;
+            ctx.fillRect(chicken.x, chicken.y, chicken.width, chicken.height);
+            // Olho simples para dar direção
+            ctx.fillStyle = "black";
+            ctx.fillRect(chicken.x + 10, chicken.y + 10, 5, 5);
+        }
+
+        function drawCars() {
+            cars.forEach(car => {
+                ctx.fillStyle = car.color;
+                ctx.fillRect(car.x, car.y, car.width, car.height);
+                
+                // Detalhe simples: Janelas
+                ctx.fillStyle = "rgba(0,0,0,0.3)";
+                if (car.direction === 1) { // Indo para direita
+                    ctx.fillRect(car.x + car.width - 15, car.y + 5, 10, car.height - 10);
+                } else { // Indo para esquerda
+                    ctx.fillRect(car.x + 5, car.y + 5, 10, car.height - 10);
+                }
+            });
+        }
+
+        function moveCars() {
+            cars.forEach(car => {
+                car.x += car.speed * car.direction;
+
+                // Lógica para reaparecer do outro lado (looping)
+                if (car.direction === 1 && car.x > canvas.width) {
+                    car.x = -car.width; // Reaparece na esquerda
+                } else if (car.direction === -1 && car.x < -car.width) {
+                    car.x = canvas.width; // Reaparece na direita
+                }
+            });
+        }
+
+        function checkCollisions() {
+            // Usando AABB (Axis-Aligned Bounding Box) para detectar colisões
+            for(let i = 0; i < cars.length; i++) {
+                const car = cars[i];
+                if (chicken.x < car.x + car.width &&
+                    chicken.x + chicken.width > car.x &&
+                    chicken.y < car.y + car.height &&
+                    chicken.y + chicken.height > car.y) {
+                    
+                    // Colisão detectada!
+                    vidas--;
+                    vidasElement.innerText = vidas;
+                    
+                    if (vidas <= 0) {
+                        endGame();
+                    } else {
+                        // Pisca a tela ou feedback rápido
+                        canvas.style.borderColor = "red";
+                        setTimeout(() => canvas.style.borderColor = "#fff", 100);
+                        resetChicken();
+                    }
+                    break; // Para de verificar outras colisões neste frame
+                }
+            }
+        }
+
+        function endGame() {
+            isGameOver = true;
+            clearInterval(gameLoop);
+            alert("GAME OVER! A galinha não conseguiu.\nPontuação Final: " + pontos);
+            // Reiniciar o jogo completo após o alerta
+            location.reload();
+        }
+
+        function update() {
+            if (isGameOver) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // Limpa tela
+            
+            drawScenario();
+            moveCars();
+            drawCars();
+            drawChicken();
+            checkCollisions();
+        }
+
+        // --- Inicialização ---
+        initCars();
+        // VELOCIDADE DO LOOP: ~60 frames por segundo (1000ms / 16.6ms)
+        gameLoop = setInterval(update, 1000 / 60);
+
+    </script>
+</body>
+</html>
